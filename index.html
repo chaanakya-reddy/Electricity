@@ -1,0 +1,500 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CampusEnergy | Electricity Visualizer</title>
+
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="styles.css">
+
+    <!-- Supabase JS SDK v2 (UMD build so it works over both http:// and file://) -->
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.110.0"></script>
+    <script src="config.js"></script>
+    <script src="js/supabaseClient.js" defer></script>
+    <script src="js/auth.js" defer></script>
+    <script src="js/app.js" defer></script>
+</head>
+
+<body>
+
+    <!-- Navigation -->
+    <nav class="navbar">
+        <div class="container nav-inner">
+            <a href="#/overview"> CampusEnergy</a>
+
+            <div class="nav-links hidden" id="navLinks">
+                <a href="#/overview" data-route="overview">Overview</a>
+                <a href="#trends" data-scroll="trends">Trends</a>
+                <a href="#buildings" data-scroll="buildings">Buildings</a>
+                <a href="#insights" data-scroll="insights">Insights</a>
+                <a href="#tips" data-scroll="tips">Tips</a>
+                <a href="#/manage" data-route="manage">Manage Data 🔒</a>
+                <a href="#/settings" data-route="settings">Settings 🔒</a>
+            </div>
+
+            <div class="nav-actions">
+                <button type="button" class="status-pill" id="supabaseStatusBtn" title="Configure Supabase connection">
+                    <span class="status-dot"></span>
+                    <span id="supabaseStatusText">Preview Mode</span>
+                </button>
+
+                <span class="user-chip hidden" id="userChip">
+                    <span id="userEmailLabel"></span>
+                    <span class="role-badge" id="userRoleBadge">member</span>
+                </span>
+
+                <a class="nav-btn solid" href="#/login" id="loginNavBtn">Sign In</a>
+                <button type="button" class="nav-btn hidden" id="logoutNavBtn">Sign Out</button>
+            </div>
+        </div>
+    </nav>
+
+    <main class="container">
+
+        <!-- Supabase Connection Banner (shown when credentials are not yet set) -->
+        <div class="setup-banner hidden" id="setupBanner">
+            <p>
+                <strong>Local Preview Mode:</strong> Connect your Supabase Project URL and Publishable/Anon key to load
+                live Postgres data, Auth, and Realtime updates.
+            </p>
+            <button type="button" class="mini-btn" id="openConnectModalBtn">Connect Supabase</button>
+        </div>
+
+        <!-- ===============================================================
+             PROTECTED ROUTE: Dashboard (#/overview)
+             =============================================================== -->
+        <div id="view-dashboard" class="hidden">
+            <!-- Hero -->
+            <section class="hero" id="overview">
+                <div class="hero-content">
+                    <div>
+                        <h1>Campus Electricity Consumption Visualizer</h1>
+                        <p class="tagline">See where the power goes. Save where you can.</p>
+                        <p class="hero-description">
+                            Monitor electricity consumption across campus buildings,
+                            understand usage patterns and identify opportunities to save energy.
+                        </p>
+                    </div>
+                    <div class="hero-actions">
+                        <button type="button" class="primary-btn" id="downloadBtn">
+                            <span aria-hidden="true">↓</span> Download Data (CSV)
+                        </button>
+                        <a class="secondary-btn" href="#/manage" id="heroManageBtn">
+                            + Log Meter Reading
+                        </a>
+                    </div>
+                </div>
+            </section>
+
+            <!-- KPI cards -->
+            <section aria-label="Campus electricity summary">
+                <div class="kpi-grid">
+                    <article class="card kpi-card">
+                        <div class="kpi-top">
+                            <span class="kpi-icon">⚡</span>
+                            Total Consumption
+                        </div>
+                        <div class="kpi-value" id="totalKpi">--</div>
+                        <p class="kpi-caption">Annual electricity consumption (kWh)</p>
+                    </article>
+
+                    <article class="card kpi-card">
+                        <div class="kpi-top">
+                            <span class="kpi-icon">▦</span>
+                            Highest-Consuming Building
+                        </div>
+                        <div class="kpi-value" id="buildingKpi">--</div>
+                        <p class="kpi-caption" id="buildingCaption">Campus building with highest usage</p>
+                    </article>
+
+                    <article class="card kpi-card">
+                        <div class="kpi-top">
+                            <span class="kpi-icon">▣</span>
+                            Peak Month
+                        </div>
+                        <div class="kpi-value amber-text" id="peakKpi">--</div>
+                        <p class="kpi-caption" id="peakCaption">Highest monthly consumption</p>
+                    </article>
+
+                    <article class="card kpi-card">
+                        <div class="kpi-top">
+                            <span class="kpi-icon">♧</span>
+                            Estimated CO2 Emissions
+                        </div>
+                        <div class="kpi-value" id="co2Kpi">--</div>
+                        <p class="kpi-caption" id="co2Caption">Estimated annual emissions (kg CO2)</p>
+                    </article>
+                </div>
+            </section>
+
+            <!-- Filters -->
+            <section>
+                <div class="card filter-bar">
+                    <div class="field">
+                        <label for="buildingFilter">Select Building</label>
+                        <select id="buildingFilter">
+                            <option value="All Buildings">All Buildings</option>
+                        </select>
+                    </div>
+
+                    <div class="field">
+                        <label for="yearFilter">Select Year</label>
+                        <select id="yearFilter">
+                            <option value="2026">2026</option>
+                            <option value="2025">2025</option>
+                        </select>
+                    </div>
+
+                    <div class="field">
+                        <label for="priceInput">Price per kWh (Rs)</label>
+                        <input id="priceInput" type="number" min="0" step="0.01" value="8">
+                    </div>
+
+                    <p class="filter-note" id="dataSourceNote">Changes update the monthly report instantly.</p>
+                </div>
+            </section>
+
+            <!-- Monthly trend table -->
+            <section id="trends">
+                <div class="section-heading">
+                    <h2>Monthly Electricity Trend</h2>
+                    <p>Month-wise electricity consumption and estimated cost.</p>
+                </div>
+
+                <div class="card table-card">
+                    <div class="table-wrap">
+                        <table>
+                            <thead>
+                                <tr>
+                                    <th>Month</th>
+                                    <th>Consumption (kWh)</th>
+                                    <th>Change vs Previous Month</th>
+                                    <th>Trend</th>
+                                    <th>Estimated Cost (Rs)</th>
+                                </tr>
+                            </thead>
+                            <tbody id="monthlyTable"></tbody>
+                            <tfoot id="monthlyFooter"></tfoot>
+                        </table>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Building comparison -->
+            <section id="buildings">
+                <div class="section-heading">
+                    <h2>Building Consumption Comparison</h2>
+                    <p>Annual electricity usage ranked from highest to lowest.</p>
+                </div>
+
+                <div class="card">
+                    <div class="building-list" id="buildingList"></div>
+                </div>
+            </section>
+
+            <!-- Key insights -->
+            <section id="insights">
+                <div class="section-heading">
+                    <h2>Key Insights</h2>
+                    <p>Useful observations calculated automatically from live campus data.</p>
+                </div>
+
+                <div class="insights-grid" id="insightsGrid"></div>
+            </section>
+
+            <!-- Save energy tips -->
+            <section id="tips">
+                <div class="section-heading">
+                    <h2>Save Energy</h2>
+                    <p>Small everyday actions can make a meaningful difference.</p>
+                </div>
+
+                <div class="tips-grid" id="tipsGrid"></div>
+            </section>
+
+            <!-- Waste segregation -->
+            <section>
+                <div class="section-heading">
+                    <h2>Waste Segregation Guide</h2>
+                    <p>Separate waste correctly to support a cleaner campus.</p>
+                </div>
+
+                <div class="waste-grid">
+                    <article class="card waste-card">
+                        <h3>Wet Waste</h3>
+                        <p>Biodegradable waste that can be composted.</p>
+                        <ul>
+                            <li>Fruit and vegetable peels</li>
+                            <li>Leftover food</li>
+                            <li>Tea leaves and coffee grounds</li>
+                        </ul>
+                    </article>
+
+                    <article class="card waste-card dry">
+                        <h3>Dry Waste</h3>
+                        <p>Non-biodegradable waste that should be separated.</p>
+                        <ul>
+                            <li>Paper and cardboard</li>
+                            <li>Packaging materials</li>
+                            <li>Non-recyclable wrappers</li>
+                        </ul>
+                    </article>
+
+                    <article class="card waste-card recycle">
+                        <h3>Recyclable Waste</h3>
+                        <p>Materials that can be processed and reused.</p>
+                        <ul>
+                            <li>Plastic bottles</li>
+                            <li>Glass containers</li>
+                            <li>Metal cans</li>
+                        </ul>
+                    </article>
+                </div>
+            </section>
+        </div>
+
+        <!-- ===============================================================
+             AUTH ROUTE: Sign In / Sign Up (#/login)
+             =============================================================== -->
+        <section id="view-login" class="hidden">
+            <div class="card auth-shell">
+                <div class="section-heading">
+                    <h2>Authorized Access Only</h2>
+                    <p>Sign in with your authorized CampusEnergy credentials to access the dashboard, data management,
+                        and settings.</p>
+                </div>
+
+                <div class="alert alert-info hidden" id="authRedirectNotice"></div>
+                <div class="alert alert-error hidden" id="authErrorBox"></div>
+                <div class="alert alert-success hidden" id="authSuccessBox"></div>
+
+                <form id="authForm" class="form-stack">
+                    <div class="field">
+                        <label for="authEmail">Authorized Email</label>
+                        <input id="authEmail" type="email" required placeholder="you@campus.edu">
+                    </div>
+
+                    <div class="field">
+                        <label for="authPassword">Password</label>
+                        <input id="authPassword" type="password" required minlength="6"
+                            placeholder="Minimum 6 characters">
+                    </div>
+
+                    <button type="submit" class="primary-btn" id="authSubmitBtn">Sign In</button>
+                    <button type="button" class="secondary-btn" id="magicLinkBtn">Send Magic Link (Authorized
+                        Users)</button>
+                </form>
+            </div>
+        </section>
+
+        <!-- ===============================================================
+             PROTECTED ROUTE: Manage Readings & Buildings (#/manage)
+             =============================================================== -->
+        <section id="view-manage" class="hidden">
+            <div class="section-heading"
+                style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;">
+                <div>
+                    <h2>Manage Campus Energy Data</h2>
+                    <p>Protected route — backed by Supabase Postgres & Row Level Security.</p>
+                </div>
+                <a class="secondary-btn" href="#/overview">← Back to Dashboard</a>
+            </div>
+
+            <div class="manage-grid">
+                <!-- Log or update a monthly reading -->
+                <article class="card">
+                    <h3 style="margin-bottom:14px;">Log / Update Monthly Reading</h3>
+                    <form id="readingForm" class="form-stack">
+                        <div class="form-grid">
+                            <div class="field">
+                                <label for="manageBuildingSelect">Building</label>
+                                <select id="manageBuildingSelect" required></select>
+                            </div>
+                            <div class="field">
+                                <label for="manageYearInput">Year</label>
+                                <input id="manageYearInput" type="number" min="2000" max="2100" value="2026" required>
+                            </div>
+                        </div>
+
+                        <div class="form-grid">
+                            <div class="field">
+                                <label for="manageMonthSelect">Month</label>
+                                <select id="manageMonthSelect" required></select>
+                            </div>
+                            <div class="field">
+                                <label for="manageKwhInput">Consumption (kWh)</label>
+                                <input id="manageKwhInput" type="number" min="0" step="0.01" required
+                                    placeholder="e.g. 12500">
+                            </div>
+                        </div>
+
+                        <div class="field">
+                            <label for="manageNotesInput">Notes (optional)</label>
+                            <input id="manageNotesInput" type="text" placeholder="e.g. Exam week HVAC adjustment">
+                        </div>
+
+                        <button type="submit" class="primary-btn" id="saveReadingBtn">Save Reading to Supabase</button>
+                    </form>
+                </article>
+
+                <!-- Add a new building -->
+                <article class="card">
+                    <h3 style="margin-bottom:14px;">Add Campus Building</h3>
+                    <form id="buildingForm" class="form-stack">
+                        <div class="field">
+                            <label for="newBuildingName">Building Name</label>
+                            <input id="newBuildingName" type="text" required placeholder="e.g. Innovation Center">
+                        </div>
+
+                        <div class="form-grid">
+                            <div class="field">
+                                <label for="newBuildingCategory">Category</label>
+                                <input id="newBuildingCategory" type="text" value="Academic" required>
+                            </div>
+                            <div class="field">
+                                <label for="newBuildingArea">Floor Area (m²)</label>
+                                <input id="newBuildingArea" type="number" min="1" step="0.1" placeholder="3500">
+                            </div>
+                        </div>
+
+                        <button type="submit" class="primary-btn" id="saveBuildingBtn">Create Building</button>
+                    </form>
+
+                    <div style="margin-top:20px;">
+                        <h3 style="margin-bottom:10px;">Your Custom Buildings</h3>
+                        <div id="customBuildingsList" style="display:grid;gap:8px;font-size:13px;"></div>
+                    </div>
+                </article>
+            </div>
+
+            <!-- Readings table with Edit / Delete -->
+            <section>
+                <div class="section-heading">
+                    <h2>Saved Database Readings</h2>
+                    <p>Your personal workspace readings override the campus baseline for your account.</p>
+                </div>
+
+                <div class="card table-card">
+                    <div class="table-wrap">
+                        <table>
+                            <thead>
+                                <tr>
+                                    <th>Year</th>
+                                    <th>Month</th>
+                                    <th>Building</th>
+                                    <th>Consumption (kWh)</th>
+                                    <th>Scope</th>
+                                    <th>Notes</th>
+                                    <th>Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody id="manageReadingsTable"></tbody>
+                        </table>
+                    </div>
+                </div>
+            </section>
+        </section>
+
+        <!-- ===============================================================
+             PROTECTED ROUTE: Settings & Profile (#/settings)
+             =============================================================== -->
+        <section id="view-settings" class="hidden">
+            <div class="section-heading"
+                style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;">
+                <div>
+                    <h2>Account & Tariff Settings</h2>
+                    <p>Protected route — saved securely per user in Supabase.</p>
+                </div>
+                <a class="secondary-btn" href="#/overview">← Back to Dashboard</a>
+            </div>
+
+            <div class="manage-grid">
+                <article class="card">
+                    <h3 style="margin-bottom:14px;">Electricity Tariff & CO2 Factor</h3>
+                    <form id="settingsForm" class="form-stack">
+                        <div class="field">
+                            <label for="settingsCampusName">Campus Name</label>
+                            <input id="settingsCampusName" type="text" value="CampusEnergy" required>
+                        </div>
+                        <div class="field">
+                            <label for="settingsTariff">Default Price per kWh (Rs)</label>
+                            <input id="settingsTariff" type="number" min="0" step="0.01" value="8" required>
+                        </div>
+                        <div class="field">
+                            <label for="settingsCo2">CO2 Emission Factor (kg CO2 / kWh)</label>
+                            <input id="settingsCo2" type="number" min="0" step="0.0001" value="0.82" required>
+                        </div>
+                        <button type="submit" class="primary-btn">Save Preferences</button>
+                    </form>
+                </article>
+
+                <article class="card">
+                    <h3 style="margin-bottom:14px;">Your Profile</h3>
+                    <form id="profileForm" class="form-stack">
+                        <div class="field">
+                            <label for="profileEmail">Email</label>
+                            <input id="profileEmail" type="email" disabled>
+                        </div>
+                        <div class="field">
+                            <label for="profileName">Display Name</label>
+                            <input id="profileName" type="text" required>
+                        </div>
+                        <div class="field">
+                            <label for="profileRole">Role (managed by database)</label>
+                            <input id="profileRole" type="text" disabled>
+                        </div>
+                        <button type="submit" class="primary-btn">Update Display Name</button>
+                    </form>
+                </article>
+            </div>
+        </section>
+
+    </main>
+
+    <!-- Supabase Connection Modal -->
+    <div class="modal-backdrop hidden" id="connectModal" role="dialog" aria-modal="true"
+        aria-labelledby="connectModalTitle">
+        <div class="modal-card">
+            <div class="modal-header">
+                <h2 id="connectModalTitle">Connect Supabase Project</h2>
+                <button type="button" class="close-btn" id="closeConnectModalBtn" aria-label="Close">×</button>
+            </div>
+            <p style="font-size:13px;color:var(--muted);margin-bottom:14px;">
+                Paste your <strong>Project URL</strong> and <strong>Publishable / Anon Key</strong> from
+                <em>Supabase Dashboard → Project Settings → API</em>. Values are stored locally in your browser (or set
+                permanently in <code>config.js</code>).
+            </p>
+            <form id="connectForm" class="form-stack">
+                <div class="field">
+                    <label for="sbUrlInput">Supabase Project URL</label>
+                    <input id="sbUrlInput" type="url" placeholder="https://your-project-ref.supabase.co" required>
+                </div>
+                <div class="field">
+                    <label for="sbKeyInput">Publishable / Anon Key</label>
+                    <input id="sbKeyInput" type="text" placeholder="eyJ... or sb_publishable_..." required>
+                </div>
+                <div style="display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap;margin-top:6px;">
+                    <button type="button" class="secondary-btn" id="clearConfigBtn">Reset to Preview</button>
+                    <button type="submit" class="primary-btn">Save & Connect</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <div class="toast-container" id="toastContainer" aria-live="polite"></div>
+
+    <!-- Footer -->
+    <footer>
+        <div class="container">
+            <strong>Built for Campus Sustainability | Team Five Star Finishers</strong>
+            <p>© 2026 CampusEnergy. Powered by Supabase Postgres, Auth & RLS.</p>
+        </div>
+    </footer>
+
+</body>
+
+</html>
