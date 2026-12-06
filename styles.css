@@ -171,36 +171,6 @@ textarea:focus-visible {
     flex-wrap: wrap;
 }
 
-.status-pill {
-    display: inline-flex;
-    align-items: center;
-    gap: 7px;
-    padding: 6px 12px;
-    border-radius: 999px;
-    border: 1px solid rgba(255, 255, 255, 0.18);
-    background: rgba(255, 255, 255, 0.08);
-    color: #e6f5f5;
-    font-size: 12px;
-    font-weight: 600;
-    transition: background 150ms, border-color 150ms;
-}
-
-.status-pill:hover {
-    background: rgba(255, 255, 255, 0.14);
-    border-color: var(--aqua);
-}
-
-.status-dot {
-    width: 8px;
-    height: 8px;
-    border-radius: 50%;
-    background: var(--amber);
-}
-
-.status-pill.connected .status-dot {
-    background: #22c55e;
-}
-
 .nav-btn {
     display: inline-flex;
     align-items: center;
@@ -885,6 +855,21 @@ footer p {
     color: #b7c9cf;
     font-size: 12px;
     margin-top: 7px;
+}
+
+.footer-link {
+    margin-top: 10px;
+    padding: 4px 8px;
+    border: 0;
+    background: transparent;
+    color: #b7c9cf;
+    font-size: 12px;
+    text-decoration: underline;
+    cursor: pointer;
+}
+
+.footer-link:hover {
+    color: var(--aqua);
 }
 
 /* Responsive */

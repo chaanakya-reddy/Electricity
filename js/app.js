@@ -441,9 +441,6 @@
     const connected = window.CampusDB.isConfigured();
     const authState = window.CampusAuth.getState();
 
-    const pill = $("supabaseStatusBtn");
-    pill.classList.toggle("connected", connected);
-    $("supabaseStatusText").textContent = connected ? "Supabase Live" : "Preview Mode";
     $("setupBanner").classList.toggle("hidden", connected);
 
     $("dataSourceNote").textContent = connected
@@ -514,7 +511,7 @@
     document.body.appendChild(link);
     link.click();
     link.remove();
-    URL.revokeObjectURL(url);
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
   function openConnectModal() {
@@ -568,7 +565,7 @@
     $("downloadBtn").addEventListener("click", downloadCSV);
 
     // Connect modal
-    $("supabaseStatusBtn").addEventListener("click", openConnectModal);
+    $("footerConnectBtn").addEventListener("click", openConnectModal);
     $("openConnectModalBtn").addEventListener("click", openConnectModal);
     $("closeConnectModalBtn").addEventListener("click", closeConnectModal);
     $("connectModal").addEventListener("click", (e) => {
