@@ -1,55 +1,130 @@
 # Electricity — Campus Energy Monitor
 
-Full-stack campus electricity consumption visualizer built from the **CampusEnergy** frontend, connected to **Supabase** (Postgres, Row Level Security, Auth, Realtime, and Edge Functions).
+A browser-based campus electricity dashboard built with HTML, CSS, and vanilla JavaScript. Supabase provides Postgres storage, authentication, row-level security, and Realtime updates. The public dashboard can be viewed without signing in; managing readings and account settings requires an authorized account.
 
-## Project Structure
+## Features
 
-- `index.html`, `styles.css`, `config.js` — Frontend UI & Supabase configuration
-- `js/supabaseClient.js` — Supabase Data API queries, mutations, Realtime subscriptions, and local preview fallback
-- `js/auth.js` — Supabase Auth session management & protected route guards (`#/manage`, `#/settings`)
-- `js/app.js` — Hash router, KPI/table/insights dashboard, CSV export, and CRUD views
-- `supabase/migrations/202612050001_initial_schema.sql` — Postgres schema, triggers, least-privilege grants, and RLS policies
-- `supabase/seed.sql` — Seeds the 5 campus buildings, 12 months of 2026 electricity readings, default settings, and energy tips
-- `supabase/functions/energy-api/index.ts` — Optional Supabase Edge Function backend API (`/health`, `/summary`, `/readings`)
+- Annual electricity totals, monthly trends, building comparisons, cost estimates, CO₂ estimates, and energy-saving tips.
+- Filters by building and year, plus CSV export.
+- User-scoped meter readings, custom buildings, tariff/CO₂ preferences, and profile display name.
+- Live updates through Supabase Realtime.
+- Local preview data when Supabase is not configured.
+- Optional Supabase Edge Function for health checks, analytics, and protected reading operations.
 
-## Setup
+## Quick start
 
-### 1. Create and configure Supabase
+### 1. Set up the database
+
 1. Create a project at [supabase.com](https://supabase.com/dashboard).
-2. In **SQL Editor**, run **`supabase/setup_all.sql`** to create the schema, security policies, indexes, and sample data.
-   - Alternatively, run `supabase/migrations/202612050001_initial_schema.sql`, then `supabase/migrations/202612050002_optimize_indexes_and_upserts.sql`, then `supabase/seed.sql` in that order.
+2. Open **SQL Editor** and run [`supabase/setup_all.sql`](./supabase/setup_all.sql). It creates the tables, indexes, triggers, grants, RLS policies, sample buildings/readings/settings/tips, and PostgREST schema refresh.
 
-### 2. Enable authentication
-1. In Supabase Dashboard, go to **Authentication → Providers → Email** and ensure Email is enabled.
-2. Create authorized users in **Authentication → Users → Add user**. Set a password for each user. Self-registration is disabled in this app, so only created users can sign in.
+Alternatively, run these scripts in order:
 
-### 3. Connect and open the website
-1. In Supabase Dashboard, go to **Project Settings → API** and copy the **Project URL** and **Publishable / anon key**.
-2. Set them in `config.js`, or enter them using **Connect Supabase** in the app.
-3. Serve the project over HTTP (for example, open it with VS Code Live Server) and visit the resulting `http://localhost:...` URL. Public campus data is visible without signing in; sign in to manage data and settings.
-4. For passwordless sign-in, add your local website URL and deployed website URL under **Authentication → URL Configuration → Redirect URLs** in the Supabase Dashboard. Magic links do not work when the page is opened as a `file://` URL.
+1. [`supabase/migrations/202612050001_initial_schema.sql`](./supabase/migrations/202612050001_initial_schema.sql)
+2. [`supabase/migrations/202612050002_optimize_indexes_and_upserts.sql`](./supabase/migrations/202612050002_optimize_indexes_and_upserts.sql)
+3. [`supabase/seed.sql`](./supabase/seed.sql)
 
-The publishable/anon key is intended for browser use and is protected by the database grants and RLS policies below. Never put a Supabase `service_role` key, database password, or other private credential in `config.js` or commit it to Git.
+The sample readings cover **2026 only**. Selecting 2025 will show zero until you add 2025 data.
 
-## Security & RLS Architecture
+### 2. Configure Supabase Auth
 
-- **Row Level Security (RLS)** is enabled on all `public` tables (`profiles`, `buildings`, `energy_readings`, `campus_settings`, `energy_tips`).
-- **Least-Privilege Grants**: `anon` only has `SELECT` on public data; `authenticated` users can only `INSERT`/`UPDATE`/`DELETE` their own rows (`(select auth.uid()) = owner_id / recorded_by`).
-- **Role Protection**: `profiles.role` cannot be modified by users (`GRANT UPDATE (display_name) ON public.profiles TO authenticated`), preventing self-promotion to `admin`.
-- **Private Schema Helpers**: `private.is_admin()`, `private.handle_new_user()`, and `private.set_updated_at()` live in a non-exposed `private` schema.
-- **Security Invoker View**: `public.monthly_building_summary` uses `WITH (security_invoker = true)` so Postgres enforces the caller's RLS policies.
+1. In the Supabase Dashboard, enable **Authentication → Providers → Email**.
+2. Create each authorized account under **Authentication → Users → Add user**, and set or send the user a password.
+3. This website has no sign-up form. If accounts must only be admin-created, also disable public sign-ups in the Supabase Auth settings; hiding sign-up in the UI alone does not disable Supabase's sign-up API.
+4. For magic links, configure **Authentication → URL Configuration** with the local and deployed website URLs in the redirect allow list. Magic links require an `http://` or `https://` site; they do not work from a `file://` URL.
 
-### Optional: Promote a User to Campus Admin
-Run in Supabase **SQL Editor** (replace the email):
-```sql
-update public.profiles
-set role = 'admin'
-where email = 'admin@campus.edu';
+### 3. Connect the frontend
+
+1. In Supabase **Project Settings → API**, copy the Project URL and the **publishable** key (or legacy `anon` key).
+2. Either put those values in `config.js` or open the site and choose **Connection settings** in the footer.
+3. Serve the project over HTTP, such as with the VS Code Live Server extension, and open the URL it provides. Opening `index.html` directly also works for password sign-in, but not for magic links.
+
+Example `config.js` shape:
+
+```js
+window.CAMPUS_ENERGY_CONFIG = {
+  SUPABASE_URL: "https://<project-ref>.supabase.co",
+  SUPABASE_PUBLISHABLE_KEY: "<publishable-or-anon-key>"
+};
 ```
 
-### Optional: Deploy the Edge Function Backend
-```bash
+The publishable/anon key is designed to be included in a browser app; database grants and RLS restrict its access. **Never** put a `service_role` key, database password, personal access token, or other private credential in `config.js` or Git.
+
+## Run and deploy
+
+There is no build step or package install for the static frontend. Open the repository root with a local static web server, or deploy the root directory to any static host.
+
+### GitHub Pages
+
+1. In the GitHub repository, open **Settings → Pages**.
+2. Choose deployment from the `main` branch and the repository root, then save.
+3. Add the resulting GitHub Pages URL to Supabase **Authentication → URL Configuration → Redirect URLs** if using magic links.
+4. Verify that `config.js` contains only the Supabase URL and publishable/anon key, never a secret key.
+
+### Optional Edge Function
+
+The frontend works without deploying the Edge Function. To deploy it with the Supabase CLI:
+
+```sh
 supabase login
 supabase link --project-ref YOUR_PROJECT_REF
 supabase functions deploy energy-api
 ```
+
+The function is configured with gateway JWT verification disabled so public health/summary requests can reach it. Reading mutations still verify the caller's bearer token and rely on database RLS. Do not remove those checks or replace the user-scoped client with a service-role client.
+
+Endpoints:
+
+| Method | Path | Access | Purpose |
+| --- | --- | --- | --- |
+| `GET` | `/functions/v1/energy-api/health` | Public | Check the function and database connection |
+| `GET` | `/functions/v1/energy-api/summary?year=2026` | Public or signed-in | Aggregate building and monthly usage |
+| `POST` | `/functions/v1/energy-api/readings` | Signed-in bearer token | Insert or update the caller's reading |
+| `DELETE` | `/functions/v1/energy-api/readings/{id}` | Signed-in bearer token | Delete a reading allowed by RLS |
+
+## Project layout
+
+| Path | Purpose |
+| --- | --- |
+| `index.html` | Dashboard, sign-in, management, settings, and connection modal |
+| `styles.css` | Responsive visual styling |
+| `config.js` | Public Supabase URL and publishable/anon key |
+| `js/app.js` | Hash routing, rendering, filters, CSV export, and form handlers |
+| `js/auth.js` | Supabase Auth session lifecycle and route protection |
+| `js/supabaseClient.js` | Supabase data access, Realtime, validation, and preview data |
+| `supabase/setup_all.sql` | One-script schema, security, indexes, and sample data setup |
+| `supabase/migrations/` | Ordered schema and optimization migrations |
+| `supabase/seed.sql` | Idempotent sample data and repair for default tip text encoding |
+| `supabase/functions/energy-api/index.ts` | Optional Deno/Supabase Edge Function |
+| [`docs/OPERATIONS.md`](./docs/OPERATIONS.md) | Detailed access model, operations, test checklist, and troubleshooting |
+
+## Data access and roles
+
+- `anon` can read only public buildings, readings, global settings, tips, and the reporting view.
+- Authenticated members can read public data and their own rows. Their data overrides the public baseline for the same building/month in their view.
+- Members can create and manage their own buildings, readings, settings, and display name, subject to RLS.
+- Admins can manage shared baseline data and other users' data. Only a trusted project owner should promote an account to admin.
+- Profile roles cannot be changed through the normal profile update API.
+
+For the full table and policy details, see [`docs/OPERATIONS.md`](./docs/OPERATIONS.md) and the SQL migration files.
+
+## Troubleshooting
+
+| Symptom | Likely cause and action |
+| --- | --- |
+| `permission denied for table buildings` | The database setup/grants were not applied. Run `supabase/setup_all.sql` in the correct Supabase project. |
+| `Invalid email or password` | Confirm the user exists under **Authentication → Users**, has a password, and has verified their email if email confirmation is enabled. |
+| Magic link reports an invalid redirect | Serve the page over HTTP/HTTPS and add its exact URL to Supabase **Redirect URLs**. |
+| Dashboard shows no readings for 2025 | The included seed data is for 2026 only. Add readings for 2025 if required. |
+| Site is in preview mode | Check the URL/key in `config.js` or open **Connection settings** in the footer. Use only a publishable/anon key. |
+| Settings or Manage redirects to sign-in | The session has expired or the user is not signed in. Sign in with an authorized account. |
+
+If existing default energy tips show garbled characters, run [`supabase/seed.sql`](./supabase/seed.sql) again; its repair only updates the known seeded tips.
+
+## Verification
+
+There is currently no automated test runner configured. A browser smoke-test checklist is documented in [`docs/OPERATIONS.md`](./docs/OPERATIONS.md). Test create/update/delete workflows against a development Supabase project or test account, not production data.
+
+## License
+
+No license file is currently included. Add a `LICENSE` file before redistributing this project if you intend to grant reuse rights.
