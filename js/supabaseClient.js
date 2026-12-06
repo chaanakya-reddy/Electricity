@@ -358,7 +358,10 @@
       .select("id, email, display_name, role")
       .eq("id", userId)
       .maybeSingle();
-    if (error) return null;
+    if (error) {
+      console.warn("Could not load the signed-in user's profile:", error.message);
+      return null;
+    }
     return data;
   }
 

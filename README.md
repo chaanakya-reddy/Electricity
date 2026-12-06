@@ -21,12 +21,13 @@ Full-stack campus electricity consumption visualizer built from the **CampusEner
 
 ### 2. Enable authentication
 1. In Supabase Dashboard, go to **Authentication → Providers → Email** and ensure Email is enabled.
-2. Create authorized users in the Supabase Dashboard. Self-registration is disabled in this app.
+2. Create authorized users in **Authentication → Users → Add user**. Set a password for each user. Self-registration is disabled in this app, so only created users can sign in.
 
 ### 3. Connect and open the website
 1. In Supabase Dashboard, go to **Project Settings → API** and copy the **Project URL** and **Publishable / anon key**.
 2. Set them in `config.js`, or enter them using **Connect Supabase** in the app.
-3. Open `index.html` in a browser. Public campus data is visible without signing in; sign in to manage data and settings.
+3. Serve the project over HTTP (for example, open it with VS Code Live Server) and visit the resulting `http://localhost:...` URL. Public campus data is visible without signing in; sign in to manage data and settings.
+4. For passwordless sign-in, add your local website URL and deployed website URL under **Authentication → URL Configuration → Redirect URLs** in the Supabase Dashboard. Magic links do not work when the page is opened as a `file://` URL.
 
 The publishable/anon key is intended for browser use and is protected by the database grants and RLS policies below. Never put a Supabase `service_role` key, database password, or other private credential in `config.js` or commit it to Git.
 

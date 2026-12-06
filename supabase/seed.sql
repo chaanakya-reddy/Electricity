@@ -66,3 +66,18 @@ from (
     ('◷',  'Schedule lab shutdown',           'Switch off laboratory equipment after working hours.', 6)
 ) as v(icon, title, description, sort_order)
 where not exists (select 1 from public.energy_tips);
+
+-- Repair default tip labels if an earlier SQL run stored text with bad encoding.
+update public.energy_tips as tip
+set icon = seeded.icon, title = seeded.title
+from (
+  values
+    ('⚡', 'Switch off idle lights and fans', 'Turn off electrical appliances when leaving a room.', 1),
+    ('♧', 'Use LED lighting', 'Replace conventional bulbs with energy-efficient LEDs.', 2),
+    ('❄', 'Set AC to 24–25°C', 'Choose a comfortable and energy-conscious temperature.', 3),
+    ('↯', 'Unplug idle chargers', 'Disconnect chargers and devices when not in use.', 4),
+    ('☀', 'Use natural daylight', 'Make use of sunlight instead of unnecessary lighting.', 5),
+    ('◷', 'Schedule lab shutdown', 'Switch off laboratory equipment after working hours.', 6)
+) as seeded(icon, title, description, sort_order)
+where tip.sort_order = seeded.sort_order
+  and tip.description = seeded.description;

@@ -616,9 +616,17 @@
         }
       } catch (err) {
         const msg = err?.message || "Authentication failed.";
-        $("authErrorBox").textContent = msg.includes("only request this after")
-          ? `${msg} (Please wait before retrying.)`
-          : msg;
+        if (msg === "Invalid login credentials") {
+          $("authErrorBox").textContent =
+            "Invalid email or password. Confirm this account exists under Supabase Authentication → Users and that its email is verified.";
+        } else if (msg.toLowerCase().includes("email not confirmed")) {
+          $("authErrorBox").textContent =
+            "Please verify this account's email address before signing in.";
+        } else if (msg.includes("only request this after")) {
+          $("authErrorBox").textContent = `${msg} (Please wait before retrying.)`;
+        } else {
+          $("authErrorBox").textContent = msg;
+        }
         $("authErrorBox").classList.remove("hidden");
       } finally {
         submitBtn.disabled = false;

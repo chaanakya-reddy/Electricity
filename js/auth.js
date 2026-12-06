@@ -77,11 +77,34 @@
 
     if (!authListenerBound) {
       authListenerBound = true;
-      const subscriptionResult = client.auth.onAuthStateChange(async (_event, newSession) => {
+      const subscriptionResult = client.auth.onAuthStateChange((_event, newSession) => {
+        const previousUserId = state.user?.id || null;
         state.session = newSession || null;
         state.user = state.session?.user || null;
-        state.profile = state.user ? await window.CampusDB.fetchProfile(state.user.id) : null;
-        notify();
+        const userId = state.user?.id || null;
+        if (previousUserId !== userId) state.profile = null;
+
+        // Defer app callbacks and profile queries until Supabase releases its auth lock.
+        window.setTimeout(() => {
+          if (
+            authClient !== client ||
+            window.CampusDB.getClient() !== client ||
+            (state.user?.id || null) !== userId
+          ) {
+            return;
+          }
+
+          notify();
+          if (!userId) return;
+
+          window.CampusDB.fetchProfile(userId)
+            .then((profile) => {
+              if (state.user?.id !== userId) return;
+              state.profile = profile;
+              notify();
+            })
+            .catch((err) => console.error("Profile load error:", err));
+        }, 0);
       });
       authSubscription = subscriptionResult.data?.subscription || null;
     }
@@ -119,6 +142,10 @@
 
     const { data, error } = await client.auth.signInWithPassword({ email, password });
     if (error) throw error;
+    await syncSession();
+    if (!state.user) {
+      throw new Error("Sign-in completed, but no active session was returned. Please try again.");
+    }
     return data;
   }
 
@@ -130,11 +157,18 @@
     const client = window.CampusDB.getClient();
     if (!client) throw new Error("Please connect your Supabase project first.");
 
+    const redirectUrl = new URL(window.location.href);
+    if (redirectUrl.protocol !== "http:" && redirectUrl.protocol !== "https:") {
+      throw new Error("Magic links require the website to be opened over HTTP or HTTPS, not as a local file.");
+    }
+    redirectUrl.hash = "";
+    redirectUrl.search = "";
+
     const { data, error } = await client.auth.signInWithOtp({
       email,
       options: {
         shouldCreateUser: false,
-        emailRedirectTo: window.location.href.split("#")[0]
+        emailRedirectTo: redirectUrl.toString()
       }
     });
     if (error) throw error;
