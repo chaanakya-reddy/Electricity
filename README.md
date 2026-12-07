@@ -6,7 +6,7 @@ A browser-based campus electricity dashboard built with HTML, CSS, and vanilla J
 
 - Annual electricity totals, monthly trends, building comparisons, cost estimates, CO₂ estimates, and energy-saving tips.
 - Filters by building and year, plus CSV export.
-- Local CSV analysis for university building summaries and monthly campus totals, with a combined report export.
+- CSV, TSV, JSON, and spreadsheet analysis for university building summaries and monthly campus totals, with private Supabase report history and graph/export.
 - User-scoped meter readings, custom buildings, tariff/CO₂ preferences, and profile display name.
 - Live updates through Supabase Realtime.
 - Local preview data when Supabase is not configured.
@@ -23,7 +23,8 @@ Alternatively, run these scripts in order:
 
 1. [`supabase/migrations/202612050001_initial_schema.sql`](./supabase/migrations/202612050001_initial_schema.sql)
 2. [`supabase/migrations/202612050002_optimize_indexes_and_upserts.sql`](./supabase/migrations/202612050002_optimize_indexes_and_upserts.sql)
-3. [`supabase/seed.sql`](./supabase/seed.sql)
+3. [`supabase/migrations/202612070001_energy_data_imports.sql`](./supabase/migrations/202612070001_energy_data_imports.sql)
+4. [`supabase/seed.sql`](./supabase/seed.sql)
 
 The sample readings cover **2026 only**. Selecting 2025 will show zero until you add 2025 data.
 
@@ -90,8 +91,8 @@ Endpoints:
 | `index.html` | Dashboard, sign-in, management, settings, and connection modal |
 | `styles.css` | Responsive visual styling |
 | `config.js` | Public Supabase URL and publishable/anon key |
-| `js/app.js` | Hash routing, rendering, filters, CSV export, and form handlers |
-| `js/importData.js` | Local CSV parsing and validation for university energy reports |
+| `js/app.js` | Hash routing, rendering, filters, import history, CSV export, and form handlers |
+| `js/importData.js` | Local file conversion, parsing, and validation for university energy reports |
 | `js/auth.js` | Supabase Auth session lifecycle and route protection |
 | `js/supabaseClient.js` | Supabase data access, Realtime, validation, and preview data |
 | `supabase/setup_all.sql` | One-script schema, security, indexes, and sample data setup |
@@ -105,16 +106,17 @@ Endpoints:
 - `anon` can read only public buildings, readings, global settings, tips, and the reporting view.
 - Authenticated members can read public data and their own rows. Their data overrides the public baseline for the same building/month in their view.
 - Members can create and manage their own buildings, readings, settings, and display name, subject to RLS.
+- Imported energy reports are private to the importing account and appear in that account's saved report history.
 - Admins can manage shared baseline data and other users' data. Only a trusted project owner should promote an account to admin.
 - Profile roles cannot be changed through the normal profile update API.
 
 For the full table and policy details, see [`docs/OPERATIONS.md`](./docs/OPERATIONS.md) and the SQL migration files.
 
-## Analyze university CSV data
+## Analyze university data files
 
-On the dashboard, choose **Analyze CSV data** and select either or both supported CSVs. The importer recognizes building annual totals and campus monthly totals from their headers, accepts comma-, semicolon-, or tab-delimited CSV, requires one reading per month for a monthly annual report, and checks whether both annual totals agree within 1 kWh. It analyzes files in the browser only; it does not upload or save them to Supabase. Export the combined report with **Download Data (CSV)**.
+On the dashboard, choose **Analyze files** and select supported CSV, TSV, JSON, or Excel/ODS files. The importer recognizes building annual totals and campus monthly totals from their headers; spreadsheet worksheets and JSON object arrays are converted in memory to CSV-shaped data. It requires one reading per month for a monthly annual report and checks whether both annual totals agree within 1 kWh. After parsing, the report is automatically saved to the signed-in user's private Supabase history. The original files stay in the browser; normalized report data and source filenames are saved. Export with **Download Data (CSV)** or load earlier reports from **Your saved report history**. Excel/ODS parsing uses the SheetJS browser library loaded from its CDN.
 
-The report keeps the two source resolutions separate: building annual totals and campus-wide monthly totals. It does not invent monthly readings for individual buildings. Since the current REVA files do not include a year, the imported report labels the year as unspecified. Use **Return to app data** to leave the imported report and return to the dashboard's configured data source.
+Run the new migration (or rerun `supabase/setup_all.sql`) before importing into an existing Supabase project. Sign in before importing for immediate saving; if signed out, the report remains on screen and is saved after sign-in. The report keeps the two source resolutions separate: building annual totals and campus-wide monthly totals. It does not invent daily or per-building monthly readings. Since the current REVA files do not include a year, the imported report labels the year as unspecified. Use **Return to app data** to leave the imported report and return to the dashboard's configured data source.
 
 ## Troubleshooting
 

@@ -2,7 +2,7 @@
 
 const assert = require("node:assert/strict");
 const test = require("node:test");
-const { parseFiles } = require("../js/importData.js");
+const { parseFiles, prepareFiles } = require("../js/importData.js");
 
 const buildingCsv = [
   "Building,Category,Share (%),Annual Consumption (kWh),Monthly Average (kWh),Estimated Monthly Cost (Rs)",
@@ -50,6 +50,30 @@ test("accepts semicolon-delimited files and reports mismatched totals", () => {
 
   assert.equal(report.totalsMatch, false);
   assert.equal(report.monthlyTotalKwh, 118);
+});
+
+test("converts JSON record arrays into the same report data", async () => {
+  const json = JSON.stringify({
+    buildings: [{
+      Building: "North Block",
+      "Annual Consumption (kWh)": 120,
+      "Monthly Average (kWh)": 10
+    }],
+    monthly: monthlyCsv.split("\n").slice(1).map((line) => {
+      const [Month, consumption] = line.split(",");
+      return { Month, "Consumption (kWh)": Number(consumption) };
+    })
+  });
+  const sources = await prepareFiles([{
+    name: "training.json",
+    type: "application/json",
+    text: async () => json
+  }]);
+  const report = parseFiles(sources);
+
+  assert.equal(report.buildingTotalKwh, 120);
+  assert.equal(report.monthlyTotalKwh, 120);
+  assert.equal(report.totalsMatch, true);
 });
 
 test("rejects unknown months rather than silently dropping rows", () => {

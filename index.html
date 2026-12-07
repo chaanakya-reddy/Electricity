@@ -13,6 +13,7 @@
 
     <!-- Supabase JS SDK v2 (UMD build so it works over both http:// and file://) -->
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.110.0"></script>
+    <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js" defer></script>
     <script src="config.js"></script>
     <script src="js/importData.js" defer></script>
     <script src="js/supabaseClient.js" defer></script>
@@ -77,9 +78,9 @@
                     </div>
                     <div class="hero-actions">
                         <button type="button" class="secondary-btn" id="importCsvBtn">
-                            Analyze CSV data
+                            Analyze files
                         </button>
-                        <input id="importCsvInput" type="file" accept=".csv,text/csv" multiple hidden>
+                        <input id="importCsvInput" type="file" accept=".csv,.tsv,.txt,.json,.xlsx,.xls,.xlsm,.xlsb,.ods,text/csv,application/json" multiple hidden>
                         <button type="button" class="secondary-btn hidden" id="clearImportedDataBtn">
                             Return to app data
                         </button>
@@ -93,8 +94,13 @@
                 </div>
             </section>
             <p class="import-help" id="importStatus" role="status" aria-live="polite">
-                Analyze one or both CSV files (building annual totals and monthly campus totals). Files stay in this browser and are not saved to Supabase.
+                Choose CSV, TSV, JSON, or Excel/ODS files. Signed-in imports save normalized report data privately to Supabase; original files stay in this browser.
             </p>
+            <div class="saved-report-history hidden" id="savedReportHistory">
+                <label for="savedReportSelect">Your saved report history</label>
+                <select id="savedReportSelect"></select>
+                <button type="button" class="mini-btn" id="loadSavedReportBtn">Load report</button>
+            </div>
 
             <!-- KPI cards -->
             <section aria-label="Campus electricity summary">
@@ -169,6 +175,10 @@
                 <div class="section-heading">
                     <h2>Monthly Electricity Trend</h2>
                     <p>Month-wise electricity consumption and estimated cost.</p>
+                </div>
+
+                <div class="card chart-card">
+                    <svg id="monthlyChart" viewBox="0 0 760 280" role="img" aria-label="Monthly electricity consumption graph"></svg>
                 </div>
 
                 <div class="card table-card">

@@ -4,17 +4,19 @@ This document covers the Supabase access model, account administration, deployme
 
 ## Application flow
 
-1. `index.html` loads the Supabase JavaScript SDK, `config.js`, and the three files under `js/`.
+1. `index.html` loads the Supabase JavaScript SDK, `config.js`, and the four files under `js/`.
 2. `js/supabaseClient.js` creates the browser client when a URL and publishable/anon key are configured. Without them, the dashboard uses local preview data.
 3. `js/auth.js` restores and verifies the current Supabase Auth session. It protects `#/manage` and `#/settings`; the overview is public.
-4. `js/app.js` fetches public campus data, renders the dashboard, and wires forms, navigation, filters, CSV export, and Realtime subscriptions.
+4. `js/app.js` fetches public campus data, renders the dashboard, and wires forms, navigation, filters, report history, CSV export, and Realtime subscriptions.
 5. Postgres grants and RLS remain the authority for reads and writes. Hiding a route or button is not a substitute for an RLS policy.
 
-## Local CSV analysis
+## File analysis and private Supabase history
 
-The dashboard can analyze CSV files locally without sending them to Supabase. Select a building summary file, a campus monthly summary file, or both. The importer detects the supported column headers and comma, semicolon, or tab delimiters; it validates numeric values, duplicate rows, and month names. A monthly annual report must include all 12 months. When both report types are selected, it compares annual building consumption against the sum of monthly campus consumption, considering a difference of at most 1 kWh a match, and reports larger mismatches rather than changing the data.
+The dashboard can analyze CSV, TSV, JSON, and Excel/ODS files in the browser. Select a building summary file, a campus monthly summary file, or both. The importer converts delimited text, JSON object arrays, and spreadsheet worksheets into CSV-shaped data in memory, then detects supported column headers. It validates numeric values, duplicate rows, and month names. A monthly annual report must include all 12 months. When both report types are selected, it compares annual building consumption against the sum of monthly campus consumption, considering a difference of at most 1 kWh a match, and reports larger mismatches rather than changing the data.
 
-This analysis is temporary browser state. It is not a database import, and it does not create per-building monthly readings from annual building figures. Files without a year are reported as year-unspecified. The dashboard's **Download Data (CSV)** action exports both imported report sections. **Return to app data** restores the configured preview or Supabase data.
+When signed in, each successful import is automatically inserted into `public.energy_data_imports`. The original file is not stored; the normalized report and source filenames are. Each row is an immutable history entry, private to its owner under RLS. The dashboard loads the latest report on sign-in and lets the owner select from the 50 most recent imports. Run `supabase/migrations/202612070001_energy_data_imports.sql` on existing projects, or use `supabase/setup_all.sql` for a new/rebuilt database. If the user imports while signed out, the report remains in page memory and saves after sign-in.
+
+The current REVA files have annual building totals and monthly campus totals, but no year, daily readings, or per-building monthly readings. The report keeps those source resolutions separate rather than inventing finer-grained values. The dashboard displays a monthly trend graph; **Download Data (CSV)** exports both report sections. **Return to app data** restores the configured preview or Supabase data. Excel/ODS reading relies on the SheetJS CDN library; files themselves remain in the browser.
 
 ## Database objects
 
@@ -25,12 +27,13 @@ This analysis is temporary browser state. It is not a database import, and it do
 | `public.energy_readings` | Public campus baseline and private user readings |
 | `public.campus_settings` | Global default and per-user tariff/CO₂ settings |
 | `public.energy_tips` | Public energy-saving tips, writable by admins |
+| `public.energy_data_imports` | Immutable imported report history, private to the importing user |
 | `public.monthly_building_summary` | Security-invoker reporting view |
 | `private.is_admin()` | Internal RLS helper |
 | `private.handle_new_user()` | Creates a profile after an Auth user is created |
 | `private.set_updated_at()` | Maintains `updated_at` fields |
 
-The initial migration enables RLS, defines the policies, and assigns the Data API grants. The optimization migration adds supporting indexes and unique constraints used by atomic upserts. Keep the migration order in the README.
+The initial migration enables RLS, defines the policies, and assigns the Data API grants. The optimization migration adds supporting indexes and unique constraints used by atomic upserts. The imported-reports migration creates the private history table. Keep the migration order in the README.
 
 ## Account administration
 
@@ -91,6 +94,8 @@ Run read-only checks against production. Use a development project/test account 
 - Delete the test reading/building and verify it is gone. Check any dependent readings before deleting a building.
 - Save tariff/CO₂ preferences and a profile display name, reload, and verify persistence.
 - Test the admin-only baseline editing and admin role workflows with a dedicated test admin.
+- Import supported sample files while signed in; verify one private history entry is created and reload/select it.
+- Import while signed out, then sign in and verify the pending report saves. Confirm a different account cannot see the first account's report.
 
 ### Edge Function (if deployed)
 
@@ -108,7 +113,7 @@ Run read-only checks against production. Use a development project/test account 
 ### Permission denied on public tables
 
 1. Confirm the frontend URL/key point to the intended Supabase project.
-2. Run `supabase/setup_all.sql`, or apply both migrations in order.
+2. Run `supabase/setup_all.sql`, or apply all three migrations in README order.
 3. Confirm the `anon` grants and public-read RLS policies exist.
 4. Reload the page after PostgREST refreshes its schema cache.
 
@@ -132,6 +137,7 @@ Run read-only checks against production. Use a development project/test account 
 - Confirm the target rows are visible to that user under RLS.
 - A member may only write rows allowed by their policies. Only an admin may modify shared baseline rows or admin-managed tips.
 - Check Supabase Logs for Postgres policy, constraint, or schema-cache errors.
+- If an imported report cannot be saved or its history cannot load, apply `supabase/migrations/202612070001_energy_data_imports.sql` (or rerun `supabase/setup_all.sql`) and retry.
 
 ### Garbled default energy tips
 

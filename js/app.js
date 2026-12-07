@@ -20,6 +20,11 @@
     rawReadings: [],
     mergedReadings: [],
     importedReport: null,
+    importedReportId: null,
+    importedReportOwnerId: null,
+    importSaveStatus: "idle",
+    savedReports: [],
+    savedReportsOwnerId: null,
     tips: [],
     settings: {
       campus_name: "CampusEnergy",
@@ -189,10 +194,50 @@
     const selectedBuilding = appState.buildings.find((b) => String(b.id) === selectedFilter);
     const selectedLabel = selectedBuilding ? selectedBuilding.name : "All Buildings";
 
+    renderMonthlyChart(rows);
     renderMonthlyTable(rows, price);
     renderBuildingComparison(totals, buildingTotal);
     renderInsights(rows, totals, grandTotal, selectedLabel, buildingTotal);
     renderTips();
+  }
+
+  function renderMonthlyChart(rows) {
+    const svg = $("monthlyChart");
+    if (!rows.length) {
+      svg.innerHTML = '<text class="chart-empty" x="380" y="140" text-anchor="middle">Monthly campus data was not included in the selected files.</text>';
+      return;
+    }
+
+    const width = 760;
+    const height = 280;
+    const left = 64;
+    const right = 22;
+    const top = 20;
+    const bottom = 44;
+    const chartHeight = height - top - bottom;
+    const chartWidth = width - left - right;
+    const maximum = Math.max(1, ...rows.map((row) => row.consumption));
+    const x = (index) => left + (rows.length === 1 ? chartWidth / 2 : (index / (rows.length - 1)) * chartWidth);
+    const y = (value) => top + chartHeight - (value / maximum) * chartHeight;
+    const points = rows.map((row, index) => `${x(index)},${y(row.consumption)}`).join(" ");
+    const grid = [0, 0.25, 0.5, 0.75, 1].map((fraction) => {
+      const value = maximum * fraction;
+      const lineY = y(value);
+      return `
+        <line class="chart-gridline" x1="${left}" y1="${lineY}" x2="${width - right}" y2="${lineY}"></line>
+        <text class="chart-axis-label" x="${left - 8}" y="${lineY + 4}" text-anchor="end">${formatNumber(value)}</text>`;
+    }).join("");
+    const labels = rows.map((row, index) => `
+      <text class="chart-month-label" x="${x(index)}" y="${height - 14}" text-anchor="middle">${escapeHtml(row.month.slice(0, 3))}</text>
+      <circle class="chart-point" cx="${x(index)}" cy="${y(row.consumption)}" r="4">
+        <title>${escapeHtml(row.month)}: ${formatNumber(row.consumption)} kWh</title>
+      </circle>`).join("");
+
+    svg.innerHTML = `
+      <title>Monthly electricity consumption</title>
+      ${grid}
+      <polyline class="chart-line" points="${points}"></polyline>
+      ${labels}`;
   }
 
   function renderMonthlyTable(rows, price) {
@@ -491,7 +536,9 @@
     $("setupBanner").classList.toggle("hidden", connected);
 
     $("dataSourceNote").textContent = appState.importedReport
-      ? "CSV analysis is local to this browser. The source files do not include a year or per-building monthly readings."
+      ? appState.importedReportId
+        ? "Showing a saved private Supabase report. The source data has no year or per-building monthly readings."
+        : "Imported report is local until saved. The source data has no year or per-building monthly readings."
       : connected
       ? "Connected to Supabase Postgres · Realtime active."
       : "Showing local preview data. Connect Supabase to persist changes.";
@@ -505,6 +552,168 @@
     if (loggedIn) {
       $("userEmailLabel").textContent = authState.profile?.display_name || authState.user.email;
       $("userRoleBadge").textContent = authState.profile?.role || "member";
+    }
+  }
+
+  function getImportedReportSummary(report) {
+    const summary = report.totalsMatch === false
+      ? `Annual building total (${formatNumber(report.buildingTotalKwh)} kWh) differs from monthly campus total (${formatNumber(report.monthlyTotalKwh)} kWh); review the source files.`
+      : report.totalsMatch === null
+        ? "Select both file types for a cross-check."
+        : `Annual and monthly totals match (${formatNumber(report.monthlyTotalKwh)} kWh).`;
+    const files = (report.fileNames || []).join(" and ");
+    const ignored = report.ignoredSources?.length
+      ? ` Ignored unrelated sheets/files: ${report.ignoredSources.join(", ")}.`
+      : "";
+    return `Loaded ${files || "saved report"}. ${summary} Report year is unspecified.${ignored}`;
+  }
+
+  function activateImportedReport(report, options) {
+    const settings = options || {};
+    appState.importedReport = report;
+    appState.importedReportId = settings.record?.id || null;
+    appState.importedReportOwnerId = settings.ownerId || null;
+    appState.importSaveStatus = settings.record ? "saved" : "idle";
+
+    $("buildingFilter").value = "All Buildings";
+    $("buildingFilter").disabled = true;
+    $("yearFilter").innerHTML = '<option value="imported">Year not provided by file</option>';
+    $("yearFilter").disabled = true;
+    $("clearImportedDataBtn").classList.remove("hidden");
+    $("importStatus").textContent = getImportedReportSummary(report);
+    if (settings.record) {
+      const savedAt = new Date(settings.record.created_at).toLocaleString();
+      $("importStatus").textContent += ` Saved privately to Supabase on ${savedAt}.`;
+    }
+    if (report.tariffPerKwh !== null) {
+      $("priceInput").value = Number(report.tariffPerKwh).toFixed(2);
+    }
+    populateBuildingSelects();
+    $("buildingFilter").value = "All Buildings";
+    $("buildingFilter").disabled = true;
+    renderDashboard();
+    syncNavbarAndStatus();
+  }
+
+  function resetImportedReportMode() {
+    appState.importedReport = null;
+    appState.importedReportId = null;
+    appState.importedReportOwnerId = null;
+    appState.importSaveStatus = "idle";
+    $("buildingFilter").disabled = false;
+    $("yearFilter").innerHTML = '<option value="2026">2026</option><option value="2025">2025</option>';
+    $("yearFilter").disabled = false;
+    $("yearFilter").value = String(appState.selectedYear);
+    $("clearImportedDataBtn").classList.add("hidden");
+    $("importStatus").textContent = "Choose CSV, TSV, JSON, or Excel/ODS files. Signed-in imports save normalized report data privately to Supabase; original files stay in this browser.";
+    renderDashboard();
+    syncNavbarAndStatus();
+  }
+
+  function renderSavedReportHistory() {
+    const history = $("savedReportHistory");
+    const select = $("savedReportSelect");
+    if (!window.CampusAuth.isAuthenticated() || !appState.savedReports.length) {
+      history.classList.add("hidden");
+      select.innerHTML = "";
+      return;
+    }
+
+    select.innerHTML = appState.savedReports.map((record) => {
+      const date = new Date(record.created_at).toLocaleString();
+      const files = (record.source_files || []).join(", ");
+      const label = `${date} — ${files || "Imported report"}`;
+      return `<option value="${escapeHtml(record.id)}">${escapeHtml(label)}</option>`;
+    }).join("");
+    if (appState.importedReportId) select.value = appState.importedReportId;
+    history.classList.remove("hidden");
+  }
+
+  async function refreshSavedReportHistory(userId, force) {
+    if (!force && appState.savedReportsOwnerId === userId) return appState.savedReports;
+    appState.savedReportsOwnerId = userId;
+    try {
+      const records = await window.CampusDB.fetchImportedReports(userId);
+      if (window.CampusAuth.getState().user?.id !== userId) return [];
+      appState.savedReports = records;
+      renderSavedReportHistory();
+      return records;
+    } catch (err) {
+      appState.savedReportsOwnerId = null;
+      throw err;
+    }
+  }
+
+  async function saveImportedReportToSupabase(userId) {
+    if (!appState.importedReport || appState.importedReportId || appState.importSaveStatus === "saving" || appState.importSaveStatus === "error") {
+      return;
+    }
+    if (!userId) {
+      appState.importSaveStatus = "pending";
+      $("importStatus").textContent = `${getImportedReportSummary(appState.importedReport)} Sign in to save this report to Supabase.`;
+      return;
+    }
+
+    const report = appState.importedReport;
+    appState.importedReportOwnerId = userId;
+    appState.importSaveStatus = "saving";
+    $("importStatus").textContent = `${getImportedReportSummary(report)} Saving privately to Supabase...`;
+
+    let savedRecord;
+    try {
+      savedRecord = await window.CampusDB.saveImportedReport({ userId, report });
+    } catch (err) {
+      if (appState.importedReport !== report || window.CampusAuth.getState().user?.id !== userId) return;
+      appState.importSaveStatus = "error";
+      $("importStatus").textContent = `${getImportedReportSummary(report)} Save failed: ${err.message}. Apply the imported-reports migration and upload again.`;
+      showToast(`Could not save report to Supabase: ${err.message}`, true);
+      return;
+    }
+
+    if (appState.importedReport !== report || window.CampusAuth.getState().user?.id !== userId) return;
+    appState.importedReportId = savedRecord.id;
+    appState.importSaveStatus = "saved";
+    $("importStatus").textContent = `${getImportedReportSummary(report)} Saved privately to Supabase.`;
+    syncNavbarAndStatus();
+    showToast("Report saved to your private Supabase history.");
+    try {
+      await refreshSavedReportHistory(userId, true);
+      renderSavedReportHistory();
+    } catch (err) {
+      showToast(`Report was saved, but history could not be refreshed: ${err.message}`, true);
+    }
+  }
+
+  async function syncImportedReportsWithAuth() {
+    const userId = window.CampusAuth.getState().user?.id || null;
+    if (appState.importedReportOwnerId && appState.importedReportOwnerId !== userId) {
+      resetImportedReportMode();
+    }
+
+    if (!userId) {
+      appState.savedReports = [];
+      appState.savedReportsOwnerId = null;
+      renderSavedReportHistory();
+      return;
+    }
+
+    if (appState.importedReport && !appState.importedReportId) {
+      await saveImportedReportToSupabase(userId);
+      return;
+    }
+
+    if (appState.savedReportsOwnerId !== userId) {
+      try {
+        const reports = await refreshSavedReportHistory(userId, false);
+        if (!appState.importedReport && reports.length) {
+          activateImportedReport(reports[0].report_data, {
+            record: reports[0],
+            ownerId: userId
+          });
+        }
+      } catch (err) {
+        showToast(`Could not load private report history: ${err.message}`, true);
+      }
     }
   }
 
@@ -657,41 +866,34 @@
       if (!files.length) return;
 
       try {
-        const parsed = window.CampusEnergyImport.parseFiles(await Promise.all(files.map(async (file) => ({
-          name: file.name,
-          text: await file.text()
-        }))));
-        appState.importedReport = parsed;
-        $("buildingFilter").value = "All Buildings";
-        $("buildingFilter").disabled = true;
-        $("yearFilter").innerHTML = '<option value="imported">Year not provided by file</option>';
-        $("yearFilter").disabled = true;
-        $("clearImportedDataBtn").classList.remove("hidden");
-        $("importStatus").textContent = parsed.totalsMatch === false
-          ? `Loaded ${parsed.fileNames.join(" and ")}. Annual building total (${formatNumber(parsed.buildingTotalKwh)} kWh) differs from monthly campus total (${formatNumber(parsed.monthlyTotalKwh)} kWh); review the source files.`
-          : `Loaded ${parsed.fileNames.join(" and ")}. ${parsed.totalsMatch === null ? "Select both file types for a cross-check." : `Annual and monthly totals ${parsed.totalsMatch ? "match" : "do not match"} (${formatNumber(parsed.monthlyTotalKwh)} kWh).`} Report is analyzed locally and has no year field.`;
-        if (parsed.tariffPerKwh !== null) $("priceInput").value = parsed.tariffPerKwh.toFixed(2);
-        populateBuildingSelects();
-        $("buildingFilter").value = "All Buildings";
-        $("buildingFilter").disabled = true;
-        renderDashboard();
-        syncNavbarAndStatus();
-        showToast("CSV report loaded in this browser.");
+        const sources = await window.CampusEnergyImport.prepareFiles(files);
+        const parsed = window.CampusEnergyImport.parseFiles(sources);
+        const userId = window.CampusAuth.getState().user?.id || null;
+        activateImportedReport(parsed, { ownerId: userId });
+        if (userId) {
+          await saveImportedReportToSupabase(userId);
+        } else {
+          await saveImportedReportToSupabase(null);
+          showToast("Sign in to save this report to Supabase.");
+        }
       } catch (err) {
-        console.error("CSV import error:", err);
-        showToast(err.message || "Could not analyze the selected CSV files.", true);
+        console.error("File import error:", err);
+        showToast(err.message || "Could not analyze the selected files.", true);
       }
     });
     $("clearImportedDataBtn").addEventListener("click", async () => {
-      appState.importedReport = null;
-      $("buildingFilter").disabled = false;
-      $("yearFilter").innerHTML = '<option value="2026">2026</option><option value="2025">2025</option>';
-      $("yearFilter").disabled = false;
-      $("yearFilter").value = String(appState.selectedYear);
-      $("clearImportedDataBtn").classList.add("hidden");
-      $("importStatus").textContent = "Analyze one or both CSV files (building annual totals and monthly campus totals). Files stay in this browser and are not saved to Supabase.";
-      syncNavbarAndStatus();
+      resetImportedReportMode();
       await refreshAllData();
+    });
+    $("loadSavedReportBtn").addEventListener("click", () => {
+      const record = appState.savedReports.find((item) => item.id === $("savedReportSelect").value);
+      if (!record) {
+        showToast("Select a saved report first.", true);
+        return;
+      }
+      const userId = window.CampusAuth.getState().user?.id;
+      activateImportedReport(record.report_data, { record, ownerId: userId });
+      showToast("Saved report loaded.");
     });
     $("yearFilter").addEventListener("change", async (e) => {
       appState.selectedYear = Number(e.target.value) || 2026;
@@ -930,6 +1132,7 @@
 
     window.CampusAuth.onChange(async () => {
       syncNavbarAndStatus();
+      await syncImportedReportsWithAuth();
       if (window.CampusAuth.isAuthenticated()) {
         window.CampusDB.subscribeToChanges(refreshAllData);
         await refreshAllData();
@@ -945,6 +1148,7 @@
       window.CampusDB.subscribeToChanges(refreshAllData);
     }
     await refreshAllData();
+    await syncImportedReportsWithAuth();
     applyRoute();
   }
 

@@ -71,6 +71,93 @@
     });
   }
 
+  function recordsToCsv(records) {
+    const headers = Array.from(new Set(records.flatMap((record) => Object.keys(record))));
+    const serialize = (value) => {
+      if (value === null || value === undefined) return "";
+      if (typeof value === "object") return JSON.stringify(value);
+      return String(value);
+    };
+    const escape = (value) => {
+      const text = serialize(value);
+      return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+    };
+    return [
+      headers.map(escape).join(","),
+      ...records.map((record) => headers.map((header) => escape(record[header])).join(","))
+    ].join("\r\n");
+  }
+
+  function isRecord(value) {
+    return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+  }
+
+  function collectJsonTables(value, name, results, depth) {
+    if (Array.isArray(value) && value.length && value.every(isRecord)) {
+      results.push({ name, text: recordsToCsv(value) });
+      return;
+    }
+    if (!isRecord(value) || depth >= 4) return;
+    Object.entries(value).forEach(([key, child]) => {
+      collectJsonTables(child, `${name} (${key})`, results, depth + 1);
+    });
+  }
+
+  async function prepareFiles(files) {
+    const sources = [];
+
+    for (const file of files) {
+      const extension = file.name.split(".").pop().toLowerCase();
+      const isSpreadsheet = ["xlsx", "xls", "xlsm", "xlsb", "ods"].includes(extension);
+      if (["csv", "tsv", "txt"].includes(extension) || file.type === "text/csv" || file.type === "text/tab-separated-values") {
+        sources.push({ name: file.name, text: await file.text() });
+        continue;
+      }
+
+      if (extension === "json" || file.type === "application/json") {
+        let json;
+        try {
+          json = JSON.parse(await file.text());
+        } catch (error) {
+          throw new Error(`Could not read "${file.name}" as JSON: ${error.message}`);
+        }
+        const tables = [];
+        collectJsonTables(json, file.name, tables, 0);
+        if (!tables.length) {
+          throw new Error(`"${file.name}" must contain an array of data objects, or an object containing such an array.`);
+        }
+        sources.push(...tables);
+        continue;
+      }
+
+      if (isSpreadsheet) {
+        if (!root.XLSX || typeof root.XLSX.read !== "function") {
+          throw new Error(`Excel support is unavailable. Reload the page with an internet connection to load the spreadsheet reader.`);
+        }
+        let workbook;
+        try {
+          workbook = root.XLSX.read(await file.arrayBuffer(), { type: "array" });
+        } catch (error) {
+          throw new Error(`Could not read "${file.name}" as a spreadsheet: ${error.message}`);
+        }
+        workbook.SheetNames.forEach((sheetName) => {
+          const text = root.XLSX.utils.sheet_to_csv(workbook.Sheets[sheetName], { blankrows: false });
+          if (text.trim()) {
+            sources.push({ name: `${file.name} (${sheetName})`, text, optional: true });
+          }
+        });
+        if (!sources.some((source) => source.name.startsWith(`${file.name} (`))) {
+          throw new Error(`"${file.name}" contains no readable worksheets.`);
+        }
+        continue;
+      }
+
+      throw new Error(`"${file.name}" is not a supported file. Choose CSV, TSV, JSON, or an Excel/ODS spreadsheet.`);
+    }
+
+    return sources;
+  }
+
   function findColumn(headers, candidates, requiredLabel) {
     const match = candidates.find((candidate) => headers.includes(candidate));
     if (!match) throw new Error(`Could not identify the ${requiredLabel} column from this CSV's headers.`);
@@ -151,9 +238,19 @@
     let buildings = null;
     let monthly = null;
     const names = [];
+    const ignoredSources = [];
 
     files.forEach((file) => {
-      const rows = parseRows(file.text);
+      let rows;
+      try {
+        rows = parseRows(file.text);
+      } catch (error) {
+        if (file.optional) {
+          ignoredSources.push(file.name);
+          return;
+        }
+        throw error;
+      }
       const headers = Object.keys(rows[0]);
       const isBuildingFile = headers.some((header) =>
         ["annualconsumptionkwh", "annualconsumption", "annualkwh"].includes(header)
@@ -164,15 +261,21 @@
 
       if (isBuildingFile && !isMonthlyFile && !buildings) {
         buildings = parseBuildingRows(rows);
+        names.push(file.name);
       } else if (isMonthlyFile && !monthly) {
         monthly = parseMonthlyRows(rows);
+        names.push(file.name);
+      } else if (!isBuildingFile && !isMonthlyFile) {
+        ignoredSources.push(file.name);
       } else {
-        throw new Error(`Could not identify "${file.name}" as a supported building or monthly CSV, or a duplicate file was selected.`);
+        throw new Error(`More than one ${isBuildingFile ? "building summary" : "monthly summary"} file was selected.`);
       }
-      names.push(file.name);
     });
 
-    if (!buildings && !monthly) throw new Error("Select at least one supported CSV file.");
+    if (!buildings && !monthly) {
+      const ignored = ignoredSources.length ? ` Unrecognized sheets/files: ${ignoredSources.join(", ")}.` : "";
+      throw new Error(`No supported building or monthly summary was found.${ignored}`);
+    }
 
     const buildingTotalKwh = buildings
       ? buildings.reduce((sum, building) => sum + building.annualKwh, 0)
@@ -205,11 +308,12 @@
       tariffPerKwh: costRatios.length
         ? costRatios.reduce((sum, ratio) => sum + ratio, 0) / costRatios.length
         : null,
-      fileNames: names
+      fileNames: names,
+      ignoredSources
     };
   }
 
-  const api = { parseFiles };
+  const api = { prepareFiles, parseFiles };
   root.CampusEnergyImport = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
 })(typeof window !== "undefined" ? window : globalThis);

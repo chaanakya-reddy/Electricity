@@ -291,6 +291,72 @@ textarea:focus-visible {
     display: none;
 }
 
+.saved-report-history {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+    margin-top: 12px;
+}
+
+.saved-report-history label {
+    color: var(--navy);
+    font-size: 13px;
+    font-weight: 600;
+}
+
+.saved-report-history select {
+    min-width: 260px;
+    height: 38px;
+    padding: 0 10px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--white);
+    color: var(--navy);
+}
+
+.chart-card {
+    margin-bottom: 16px;
+    padding: 14px;
+    overflow-x: auto;
+}
+
+#monthlyChart {
+    display: block;
+    width: 100%;
+    min-width: 640px;
+}
+
+#monthlyChart .chart-gridline {
+    stroke: var(--border);
+    stroke-width: 1;
+}
+
+#monthlyChart .chart-axis-label,
+#monthlyChart .chart-month-label {
+    fill: var(--muted);
+    font-size: 11px;
+}
+
+#monthlyChart .chart-line {
+    fill: none;
+    stroke: #078e8a;
+    stroke-width: 3;
+    stroke-linejoin: round;
+    stroke-linecap: round;
+}
+
+#monthlyChart .chart-point {
+    fill: var(--white);
+    stroke: #078e8a;
+    stroke-width: 2;
+}
+
+#monthlyChart .chart-empty {
+    fill: var(--muted);
+    font-size: 14px;
+}
+
 .primary-btn {
     display: inline-flex;
     align-items: center;

@@ -365,6 +365,36 @@
     return data;
   }
 
+  async function saveImportedReport({ userId, report }) {
+    if (!client) throw new Error("Connect Supabase first to save imported reports.");
+    if (!userId) throw new Error("Sign in to save imported reports.");
+    const { data, error } = await client
+      .from("energy_data_imports")
+      .insert({
+        owner_id: userId,
+        source_files: report.fileNames || [],
+        reading_year: report.readingYear || null,
+        report_data: report
+      })
+      .select("id, owner_id, source_files, reading_year, report_data, created_at")
+      .single();
+    if (error) throw error;
+    return data;
+  }
+
+  async function fetchImportedReports(userId) {
+    if (!client) throw new Error("Connect Supabase to load imported report history.");
+    if (!userId) throw new Error("Sign in to view imported report history.");
+    const { data, error } = await client
+      .from("energy_data_imports")
+      .select("id, owner_id, source_files, reading_year, report_data, created_at")
+      .eq("owner_id", userId)
+      .order("created_at", { ascending: false })
+      .limit(50);
+    if (error) throw error;
+    return data || [];
+  }
+
   async function updateProfile(userId, displayName) {
     if (!client) throw new Error("Connect Supabase first.");
     const { data, error } = await client
@@ -411,6 +441,8 @@
     deleteBuilding,
     saveSettings,
     fetchProfile,
+    saveImportedReport,
+    fetchImportedReports,
     updateProfile,
     subscribeToChanges,
     unsubscribeFromChanges
