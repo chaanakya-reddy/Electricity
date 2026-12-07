@@ -6,6 +6,7 @@ A browser-based campus electricity dashboard built with HTML, CSS, and vanilla J
 
 - Annual electricity totals, monthly trends, building comparisons, cost estimates, CO₂ estimates, and energy-saving tips.
 - Filters by building and year, plus CSV export.
+- Local CSV analysis for university building summaries and monthly campus totals, with a combined report export.
 - User-scoped meter readings, custom buildings, tariff/CO₂ preferences, and profile display name.
 - Live updates through Supabase Realtime.
 - Local preview data when Supabase is not configured.
@@ -90,6 +91,7 @@ Endpoints:
 | `styles.css` | Responsive visual styling |
 | `config.js` | Public Supabase URL and publishable/anon key |
 | `js/app.js` | Hash routing, rendering, filters, CSV export, and form handlers |
+| `js/importData.js` | Local CSV parsing and validation for university energy reports |
 | `js/auth.js` | Supabase Auth session lifecycle and route protection |
 | `js/supabaseClient.js` | Supabase data access, Realtime, validation, and preview data |
 | `supabase/setup_all.sql` | One-script schema, security, indexes, and sample data setup |
@@ -108,6 +110,12 @@ Endpoints:
 
 For the full table and policy details, see [`docs/OPERATIONS.md`](./docs/OPERATIONS.md) and the SQL migration files.
 
+## Analyze university CSV data
+
+On the dashboard, choose **Analyze CSV data** and select either or both supported CSVs. The importer recognizes building annual totals and campus monthly totals from their headers, accepts comma-, semicolon-, or tab-delimited CSV, requires one reading per month for a monthly annual report, and checks whether both annual totals agree within 1 kWh. It analyzes files in the browser only; it does not upload or save them to Supabase. Export the combined report with **Download Data (CSV)**.
+
+The report keeps the two source resolutions separate: building annual totals and campus-wide monthly totals. It does not invent monthly readings for individual buildings. Since the current REVA files do not include a year, the imported report labels the year as unspecified. Use **Return to app data** to leave the imported report and return to the dashboard's configured data source.
+
 ## Troubleshooting
 
 | Symptom | Likely cause and action |
@@ -123,7 +131,7 @@ If existing default energy tips show garbled characters, run [`supabase/seed.sql
 
 ## Verification
 
-There is currently no automated test runner configured. A browser smoke-test checklist is documented in [`docs/OPERATIONS.md`](./docs/OPERATIONS.md). Test create/update/delete workflows against a development Supabase project or test account, not production data.
+Run the CSV importer tests with Node.js using `node --test tests/importData.test.js`. A browser smoke-test checklist is documented in [`docs/OPERATIONS.md`](./docs/OPERATIONS.md). Test create/update/delete workflows against a development Supabase project or test account, not production data.
 
 ## License
 

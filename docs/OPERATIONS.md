@@ -10,6 +10,12 @@ This document covers the Supabase access model, account administration, deployme
 4. `js/app.js` fetches public campus data, renders the dashboard, and wires forms, navigation, filters, CSV export, and Realtime subscriptions.
 5. Postgres grants and RLS remain the authority for reads and writes. Hiding a route or button is not a substitute for an RLS policy.
 
+## Local CSV analysis
+
+The dashboard can analyze CSV files locally without sending them to Supabase. Select a building summary file, a campus monthly summary file, or both. The importer detects the supported column headers and comma, semicolon, or tab delimiters; it validates numeric values, duplicate rows, and month names. A monthly annual report must include all 12 months. When both report types are selected, it compares annual building consumption against the sum of monthly campus consumption, considering a difference of at most 1 kWh a match, and reports larger mismatches rather than changing the data.
+
+This analysis is temporary browser state. It is not a database import, and it does not create per-building monthly readings from annual building figures. Files without a year are reported as year-unspecified. The dashboard's **Download Data (CSV)** action exports both imported report sections. **Return to app data** restores the configured preview or Supabase data.
+
 ## Database objects
 
 | Object | Purpose |

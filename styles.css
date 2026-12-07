@@ -277,6 +277,20 @@ textarea:focus-visible {
     flex-wrap: wrap;
 }
 
+.import-help {
+    margin-top: 16px;
+    padding: 10px 14px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    color: var(--muted);
+    background: var(--white);
+    font-size: 13px;
+}
+
+.import-help:empty {
+    display: none;
+}
+
 .primary-btn {
     display: inline-flex;
     align-items: center;

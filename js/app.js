@@ -19,6 +19,7 @@
     buildings: [],
     rawReadings: [],
     mergedReadings: [],
+    importedReport: null,
     tips: [],
     settings: {
       campus_name: "CampusEnergy",
@@ -132,26 +133,51 @@
   // Dashboard Rendering
   // ==========================================================================
   function renderDashboard() {
-    const matrix = buildMonthlyMatrix();
-    const totals = getBuildingTotals();
-    const grandTotal = totals.reduce((sum, b) => sum + b.total, 0);
+    const imported = appState.importedReport;
+    const matrix = imported
+      ? (imported.monthly ? window.CampusDB.MONTHS.map((monthName, idx) => {
+          const reading = (imported.monthly || []).find((row) => row.monthNum === idx + 1);
+          return {
+            monthNum: idx + 1,
+            month: monthName,
+            byBuilding: {},
+            total: reading ? reading.consumptionKwh : 0
+          };
+        }) : [])
+      : buildMonthlyMatrix();
+    const totals = imported
+      ? (imported.buildings || []).map((building, index) => ({
+          id: index + 1,
+          name: building.name,
+          total: building.annualKwh
+        })).sort((a, b) => b.total - a.total)
+      : getBuildingTotals();
+    const buildingTotal = imported && imported.buildingTotalKwh !== null
+      ? imported.buildingTotalKwh
+      : totals.reduce((sum, b) => sum + b.total, 0);
+    const grandTotal = imported && imported.monthlyTotalKwh !== null
+      ? imported.monthlyTotalKwh
+      : buildingTotal;
     const highest = totals[0] || { name: "—", total: 0 };
 
-    const selectedFilter = $("buildingFilter").value;
+    const selectedFilter = imported ? "All Buildings" : $("buildingFilter").value;
     const price = Math.max(0, Number($("priceInput").value) || 0);
     const co2Factor = Number(appState.settings.co2_factor_kg_per_kwh ?? 0.82);
 
     // KPI Cards
     $("totalKpi").textContent = formatNumber(grandTotal);
     $("buildingKpi").textContent = highest.name;
-    $("buildingCaption").textContent = `${formatNumber(highest.total)} kWh annually`;
+    $("buildingCaption").textContent = imported && !totals.length
+      ? "Building data not supplied"
+      : `${formatNumber(highest.total)} kWh annually`;
 
-    const peakMonthRow = matrix.reduce(
-      (best, row) => (row.total > best.total ? row : best),
-      { month: "—", total: 0 }
-    );
+    const peakMonthRow = matrix.length
+      ? matrix.reduce((best, row) => (row.total > best.total ? row : best), { month: "—", total: 0 })
+      : { month: "—", total: 0 };
     $("peakKpi").textContent = peakMonthRow.month;
-    $("peakCaption").textContent = `${formatNumber(peakMonthRow.total)} kWh`;
+    $("peakCaption").textContent = matrix.length
+      ? `${formatNumber(peakMonthRow.total)} kWh`
+      : "Monthly data not supplied";
     $("co2Kpi").textContent = formatNumber(grandTotal * co2Factor);
     $("co2Caption").textContent = `Estimated annual emissions (${co2Factor} kg CO2/kWh)`;
 
@@ -164,12 +190,18 @@
     const selectedLabel = selectedBuilding ? selectedBuilding.name : "All Buildings";
 
     renderMonthlyTable(rows, price);
-    renderBuildingComparison(totals, grandTotal);
-    renderInsights(rows, totals, grandTotal, selectedLabel);
+    renderBuildingComparison(totals, buildingTotal);
+    renderInsights(rows, totals, grandTotal, selectedLabel, buildingTotal);
     renderTips();
   }
 
   function renderMonthlyTable(rows, price) {
+    if (!rows.length) {
+      $("monthlyTable").innerHTML = '<tr><td colspan="5" style="text-align:center;color:var(--muted);">Monthly campus data was not included in the selected CSV files.</td></tr>';
+      $("monthlyFooter").innerHTML = "";
+      return;
+    }
+
     const peak = Math.max(0, ...rows.map((r) => r.consumption));
     let previous = null;
     let total = 0;
@@ -246,10 +278,19 @@
       .join("");
   }
 
-  function renderInsights(rows, totals, grandTotal, selectedLabel) {
+  function renderInsights(rows, totals, grandTotal, selectedLabel, buildingGrandTotal = grandTotal) {
+    if (!rows.length) {
+      $("insightsGrid").innerHTML = `
+        <article class="card insight-card">
+          <p class="insight-label">Monthly analysis unavailable</p>
+          <p class="insight-description">Select a campus monthly totals CSV to see monthly trends and savings estimates.</p>
+        </article>`;
+      return;
+    }
+
     const selectedTotal = rows.reduce((sum, row) => sum + row.consumption, 0);
     const top = totals[0] || { name: "—", total: 0 };
-    const topShare = grandTotal ? (top.total / grandTotal) * 100 : 0;
+    const topShare = buildingGrandTotal ? (top.total / buildingGrandTotal) * 100 : 0;
 
     const summerRows = rows.slice(3, 6);
     const summerAverage = summerRows.reduce((sum, row) => sum + row.consumption, 0) / 3;
@@ -267,12 +308,18 @@
         ? `${escapeHtml(top.name)} uses ${topShare.toFixed(1)}% of total campus electricity.`
         : `${escapeHtml(selectedLabel)} accounts for ${(grandTotal ? (selectedTotal / grandTotal) * 100 : 0).toFixed(1)}% of total campus electricity.`;
 
-    $("insightsGrid").innerHTML = `
-      <article class="card insight-card">
+    const highestUsageCard = totals.length
+      ? `<article class="card insight-card">
         <p class="insight-label">Highest Usage</p>
         <div class="insight-value">${selectedLabel === "All Buildings" ? `${topShare.toFixed(1)}%` : `${formatNumber(selectedTotal)} kWh`}</div>
         <p class="insight-description">${selectedLabel === "All Buildings" ? shareText : `${escapeHtml(selectedLabel)} total across the year.`}</p>
-      </article>
+      </article>`
+      : `<article class="card insight-card">
+        <p class="insight-label">Building comparison unavailable</p>
+        <p class="insight-description">Select a building annual totals CSV to compare usage across buildings.</p>
+      </article>`;
+
+    $("insightsGrid").innerHTML = `${highestUsageCard}
       <article class="card insight-card">
         <p class="insight-label">Summer Consumption</p>
         <div class="insight-value">${(summerRise >= 0 ? "+" : "") + summerRise.toFixed(1)}%</div>
@@ -443,7 +490,9 @@
 
     $("setupBanner").classList.toggle("hidden", connected);
 
-    $("dataSourceNote").textContent = connected
+    $("dataSourceNote").textContent = appState.importedReport
+      ? "CSV analysis is local to this browser. The source files do not include a year or per-building monthly readings."
+      : connected
       ? "Connected to Supabase Postgres · Realtime active."
       : "Showing local preview data. Connect Supabase to persist changes.";
 
@@ -469,7 +518,9 @@
       appState.tips = data.tips;
       appState.settings = data.settings;
 
-      $("priceInput").value = data.settings.tariff_per_kwh ?? 8;
+      if (!appState.importedReport) {
+        $("priceInput").value = data.settings.tariff_per_kwh ?? 8;
+      }
 
       populateBuildingSelects();
       populateMonthSelect();
@@ -486,11 +537,53 @@
   // CSV Export & Event Listeners
   // ==========================================================================
   function downloadCSV() {
-    const matrix = buildMonthlyMatrix();
     const escapeCsv = (value) => {
       const text = String(value ?? "");
       return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
     };
+    if (appState.importedReport) {
+      const report = appState.importedReport;
+      const tariff = Number($("priceInput").value || 0);
+      const rows = [
+        ["Building annual totals"],
+        ["Building", "Category", "Annual Consumption (kWh)", "Share (%)", "Monthly Average (kWh)", "Estimated Monthly Cost (Rs)"],
+        ...(report.buildings || []).map((building) => [
+          building.name,
+          building.category,
+          building.annualKwh,
+          building.sharePercent,
+          building.monthlyAverageKwh,
+          building.monthlyAverageKwh * tariff
+        ]),
+        [],
+        ["Campus monthly totals"],
+        ["Month", "Consumption (kWh)", "Change vs Previous Month", "Trend", "Estimated Cost (Rs)"],
+        ...(report.monthly || []).map((row, index) => {
+          const previous = index ? report.monthly[index - 1].consumptionKwh : null;
+          const change = previous ? ((row.consumptionKwh - previous) / previous) * 100 : null;
+          return [
+            row.month,
+            row.consumptionKwh,
+            change === null ? "" : `${change > 0 ? "+" : ""}${change.toFixed(1)}%`,
+            change === null ? "" : change > 0 ? "Increase" : change < 0 ? "Decrease" : "No change",
+            row.consumptionKwh * tariff
+          ];
+        })
+      ];
+      const csv = "\uFEFF" + rows.map((row) => row.map(escapeCsv).join(",")).join("\r\n");
+      const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = "university-energy-report.csv";
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      return;
+    }
+
+    const matrix = buildMonthlyMatrix();
     const headers = ["Month", ...appState.buildings.map((b) => b.name), "Total Consumption (kWh)"];
     const csvRows = [
       headers.map(escapeCsv).join(","),
@@ -557,6 +650,49 @@
 
     $("buildingFilter").addEventListener("change", renderDashboard);
     $("priceInput").addEventListener("input", renderDashboard);
+    $("importCsvBtn").addEventListener("click", () => $("importCsvInput").click());
+    $("importCsvInput").addEventListener("change", async (event) => {
+      const files = Array.from(event.target.files || []);
+      event.target.value = "";
+      if (!files.length) return;
+
+      try {
+        const parsed = window.CampusEnergyImport.parseFiles(await Promise.all(files.map(async (file) => ({
+          name: file.name,
+          text: await file.text()
+        }))));
+        appState.importedReport = parsed;
+        $("buildingFilter").value = "All Buildings";
+        $("buildingFilter").disabled = true;
+        $("yearFilter").innerHTML = '<option value="imported">Year not provided by file</option>';
+        $("yearFilter").disabled = true;
+        $("clearImportedDataBtn").classList.remove("hidden");
+        $("importStatus").textContent = parsed.totalsMatch === false
+          ? `Loaded ${parsed.fileNames.join(" and ")}. Annual building total (${formatNumber(parsed.buildingTotalKwh)} kWh) differs from monthly campus total (${formatNumber(parsed.monthlyTotalKwh)} kWh); review the source files.`
+          : `Loaded ${parsed.fileNames.join(" and ")}. ${parsed.totalsMatch === null ? "Select both file types for a cross-check." : `Annual and monthly totals ${parsed.totalsMatch ? "match" : "do not match"} (${formatNumber(parsed.monthlyTotalKwh)} kWh).`} Report is analyzed locally and has no year field.`;
+        if (parsed.tariffPerKwh !== null) $("priceInput").value = parsed.tariffPerKwh.toFixed(2);
+        populateBuildingSelects();
+        $("buildingFilter").value = "All Buildings";
+        $("buildingFilter").disabled = true;
+        renderDashboard();
+        syncNavbarAndStatus();
+        showToast("CSV report loaded in this browser.");
+      } catch (err) {
+        console.error("CSV import error:", err);
+        showToast(err.message || "Could not analyze the selected CSV files.", true);
+      }
+    });
+    $("clearImportedDataBtn").addEventListener("click", async () => {
+      appState.importedReport = null;
+      $("buildingFilter").disabled = false;
+      $("yearFilter").innerHTML = '<option value="2026">2026</option><option value="2025">2025</option>';
+      $("yearFilter").disabled = false;
+      $("yearFilter").value = String(appState.selectedYear);
+      $("clearImportedDataBtn").classList.add("hidden");
+      $("importStatus").textContent = "Analyze one or both CSV files (building annual totals and monthly campus totals). Files stay in this browser and are not saved to Supabase.";
+      syncNavbarAndStatus();
+      await refreshAllData();
+    });
     $("yearFilter").addEventListener("change", async (e) => {
       appState.selectedYear = Number(e.target.value) || 2026;
       $("manageYearInput").value = appState.selectedYear;
