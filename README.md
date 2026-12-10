@@ -138,3 +138,8 @@ Run the CSV importer tests with Node.js using `node --test tests/importData.test
 ## License
 
 No license file is currently included. Add a `LICENSE` file before redistributing this project if you intend to grant reuse rights.
+
+
+## Contributors
+- **P Chaanakya Chowhan Reddy** ([@chaanakya-reddy](https://github.com/chaanakya-reddy))
+- **Pavan**
