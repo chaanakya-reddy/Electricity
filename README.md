@@ -143,3 +143,4 @@ No license file is currently included. Add a `LICENSE` file before redistributin
 ## Contributors
 - **P Chaanakya Chowhan Reddy** ([@chaanakya-reddy](https://github.com/chaanakya-reddy))
 - **Pavan**
+- **Prajwal**
