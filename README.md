@@ -145,3 +145,4 @@ No license file is currently included. Add a `LICENSE` file before redistributin
 - **Pavan**
 - **Prajwal**
 - **Murali**
+- **Rizwan**
